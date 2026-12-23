@@ -52,4 +52,11 @@ package cpu_pkg;
         src_imm=1'b1
     } src_b_t;
 
+    //forwarding
+    typedef enum logic[1:0] { 
+        FWD_MEM=2'b00,
+        FWD_WB=2'b01,
+        FWD_NONE=2'b10
+    } fwd_t;
+    
 endpackage
