@@ -2,11 +2,12 @@
 
 module regfile_tb;
 
+    parameter XLEN = 64;
     //declaration des signaux
     logic clk,we;
     logic [4:0] rs1_addr,rd_addr,rs2_addr;
     logic [XLEN-1:0] rs1_data,rs2_data, rd_data;
-    parameter XLEN = 64;
+    
 
 
     //instanciation du module
@@ -28,40 +29,50 @@ module regfile_tb;
     initial clk=0;
     always #10 clk=~clk;
     
-    task write(
-        input logic [4:0]write_addr,
-        input logic [63:0] write_data
-     );
-        @(negedge clk)
-        we=1;
-        rd_addr=write_addr;
-        rd_data=write_data;
-        @(negedge clk)
-        we=0;
-        $display(" Write: %0h", write_data," adresse: %0h",write_addr);
-     
-        
+        int N_err = 0;
+
+    task write(input logic [4:0] write_addr, input logic [63:0] write_data);
+        @(negedge clk);
+        we = 1; 
+        rd_addr = write_addr; 
+        rd_data = write_data;
+        @(negedge clk);
+        we = 0;
     endtask
-    task read(
-        input logic [4:0] read_1_addr,
-        input logic [4:0] read_2_addr,
-        input logic [63:0] expected_r1,
-        input logic [63:0] expected_r2,
-        output logic [63:0] read_1_data,
-        output logic [63:0] read_2_data
-     );
-     rs1_addr=read_1_addr;
-     rs2_addr=read_2_addr;
-     #5
-     read_1_data=rs1_data;
-     read_2_data=rs2_data;
-     #10
-     if(read_1_data==expected_r1 && read_2_data==expected_r2)begin
-        $display("Ok| Read: %0h", read_1_data," Read: %0h", read_2_data);
-     end 
-     else begin 
-        $display("ERR| Read: %0h", read_1_data," Attendu: %0h", expected_r1," Read: %0h", read_2_data," Attendu: %0h", expected_r2);
-     end   
+
+    task read(input logic [4:0] a1, a2, input logic [63:0] exp1, exp2, input string name);
+        rs1_addr = a1;
+        rs2_addr = a2;
+        #5;
+        if (rs1_data === exp1 && rs2_data === exp2) begin 
+            $display("OK  | %s", name);
+        end
+        else begin
+            N_err++;
+            $display("ERR | %s | rs1=%0h (att %0h) | rs2=%0h (att %0h)", name, rs1_data, exp1, rs2_data, exp2);
+        end
+    endtask
+
+    // Bypass : we, rd et rs positionnés ensemble, lecture AVANT le front
+    task bypass(input logic we_in, input logic [4:0] rd, input logic [63:0] data,
+            input logic [4:0] a1, a2, input logic [63:0] exp1, exp2, input string name);
+
+        
+        @(negedge clk);
+        we = we_in;
+        rd_addr = rd; 
+        rd_data = data; 
+        rs1_addr = a1; 
+        rs2_addr = a2;
+        #1;
+        if (rs1_data === exp1 && rs2_data === exp2) begin
+            $display("OK  | %s", name);
+        end
+        else begin
+            N_err++;
+            $display("ERR | %s | rs1=%0h (att %0h) | rs2=%0h (att %0h)", name, rs1_data, exp1, rs2_data, exp2);
+        end
+        we = 0;   // coupé avant le front , rien n'est ecrit
     endtask
 
     logic [63:0] r1, r2;
@@ -71,37 +82,43 @@ module regfile_tb;
         $dumpvars(0,regfile_tb);
 
         $display("DEBUT DE LA SIMULATION");
-
-        
-        we=0;
+       
+        we = 0; 
+        rd_addr = 0; 
+        rd_data = 0; 
+        rs1_addr = 0; 
+        rs2_addr = 0;
         @(posedge clk);
-        we=1;
-        
-        // test écriture
+
         write(5'd1, 64'hA5A5A5A5C3C3C3C3);
         write(5'd2, 64'hC3C3C3C3BAF99E19);
+        read(5'd1, 5'd2, 64'hA5A5A5A5C3C3C3C3, 64'hC3C3C3C3BAF99E19, "lecture rs1+rs2");
 
-        @(posedge clk);
-        @(posedge clk);
-        // test lecture
-
-        read(5'd1,5'd2,64'hA5A5A5A5C3C3C3C3,64'hC3C3C3C3BAF99E19,r1,r2);
-        #100
-
-        // test ecriture et lecture a 0
         write(5'd0, 64'hEAB5A5A5C3C3C3FA);
-        @(posedge clk);
-        read(5'd0,5'd0,'0,'0,r1,r2);
+        read(5'd0, 5'd0, '0, '0, "x0 reste a 0");
 
         write(5'd5, 64'hEAB5A5A5C3C3C3FA);
-        @(posedge clk);
         write(5'd5, 64'h1A2535A5C3536398);
-        @(posedge clk);
-        read(5'd5,5'd5,64'h1A2535A5C3536398,64'h1A2535A5C3536398,r1,r2);
-        #200
-        $display("FIN DE LA SIMULATION");
+        read(5'd5, 5'd5, 64'h1A2535A5C3536398, 64'h1A2535A5C3536398, "derniere ecriture x5");
 
+        // ---- bypass ----
+        @(posedge clk);
+        bypass(1, 5'd1, 64'h1234, 5'd1, 5'd2, 64'h1234, 64'hC3C3C3C3BAF99E19, "bypass rs1 seul");
+        bypass(1, 5'd2, 64'h5678, 5'd1, 5'd2, 64'hA5A5A5A5C3C3C3C3, 64'h5678, "bypass rs2 seul");
+        bypass(1, 5'd1, 64'h9999, 5'd1, 5'd1, 64'h9999, 64'h9999, "bypass rs1 et rs2");
+        bypass(1, 5'd0, 64'hFFFF, 5'd0, 5'd0, '0, '0, "rd=x0 : pas de bypass");
+        bypass(0, 5'd1, 64'h1234, 5'd1, 5'd2, 64'hA5A5A5A5C3C3C3C3, 64'hC3C3C3C3BAF99E19, "we=0 : pas de bypass");
+        read(5'd1, 5'd2, 64'hA5A5A5A5C3C3C3C3, 64'hC3C3C3C3BAF99E19, "bypass n'a rien ecrit");
+
+        if (N_err == 0) begin
+            $display("TOUS LES TESTS PASSENT");
+        end
+        else begin
+            $display("N erreurs=%0d", N_err);
+        end
+        $display("FIN DE LA SIMULATION");
         $finish;
+        
     end
 
 endmodule
