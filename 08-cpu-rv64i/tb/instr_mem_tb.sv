@@ -6,7 +6,7 @@ module instr_mem_tb;
     localparam int DEPTH=4096;
 
     //signaux
-    logic clk,en;
+    logic clk,en,imem_flush;
     logic [$clog2(DEPTH)-1:0] addr_m;
     logic [31:0] instr,instr_recu,instr_in;
 
@@ -16,6 +16,7 @@ module instr_mem_tb;
      ) dut(
         .clk(clk),
         .en(en),
+        .imem_flush(imem_flush),
         .addr_m(addr_m),
         .instr(instr)
     );
@@ -27,22 +28,22 @@ module instr_mem_tb;
     int N_err=0;
     //task
     task check_mem_i(
-        input logic [11:0]addr_m_in,
+        input logic [$clog2(DEPTH)-1:0] addr_m_in,
         input logic en_in,
+        input logic flush_in,
         input logic [31:0] instr_exp,
         input string text
      );
-        addr_m=addr_m_in;
-        en=en_in;
+        addr_m = addr_m_in; 
+        en = en_in; 
+        imem_flush = flush_in;
         @(posedge clk);
         #1;
-        if (instr_exp===instr) begin
-            $display("OK |instruction: %0h | contexte :%0s",instr ,text);
-        end else begin
-            N_err=N_err+1;
-            $display("ERR |instruction: %0h (ATTENDU: %0h) | N erreur= %0d | contexte: %0s ",instr,instr_exp,N_err,text);
+        if (instr === instr_exp) $display("OK  | %s", text);
+        else begin
+            N_err++;
+            $display("ERR | %s | instr=%0h (att %0h)", text, instr, instr_exp);
         end
-        
     endtask
 
     //test
@@ -53,11 +54,15 @@ module instr_mem_tb;
         $display("DEBUT DE LA SIMULATION");
 
         @(posedge clk);
-        check_mem_i(12'd0, 1, 32'h00500093, "case 0");
-        check_mem_i(12'd1, 1, 32'h00a00113, "case 1");
-        check_mem_i(12'd2, 0, 32'h00a00113, "en=0: sortie gelee, adresse 2 ignoree");
-        check_mem_i(12'd2, 1, 32'h002081b3, "reprise en=1: case 2");
-        check_mem_i(12'd3, 1, 32'h00000013, "case jamais ecrite = NOP");
+        check_mem_i(12'd0, 1, 0, 32'h00500093, "case 0");
+        check_mem_i(12'd1, 1, 0, 32'h00a00113, "case 1");
+        check_mem_i(12'd2, 0, 0, 32'h00a00113, "en=0 : sortie gelee");
+        check_mem_i(12'd2, 1, 0, 32'h002081b3, "reprise en=1 : case 2");
+        check_mem_i(12'd3, 1, 0, 32'h00000013, "case jamais ecrite = NOP");
+        check_mem_i(12'd0, 1, 1, 32'h00000013, "flush prioritaire sur en=1");
+        check_mem_i(12'd1, 0, 1, 32'h00000013, "flush avec en=0");
+        check_mem_i(12'd1, 1, 0, 32'h00a00113, "reprise apres flush");
+
         if (N_err==0) begin
             $display("TOUT LES TESTS PASSENT");
         end else begin
